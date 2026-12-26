@@ -1,6 +1,7 @@
 /** Main UI controller connecting Canvas interactions, Inspector, Search, and API. */
 
 import { api } from "./api.js";
+import { isMac, localizeShortcutHints, shortcutLabel } from "./platform.js";
 import {
   CanvasRenderer,
   getCardWorldDimensions,
@@ -482,7 +483,7 @@ async function refreshInspector() {
         try {
           const res = await api.toggleCrossLink(t.id, otherId);
           applySnapshot(res.web);
-          showToast("Cross-link untied (⌘Z to undo)");
+          showToast(shortcutLabel("Cross-link untied (⌘Z to undo)"));
         } finally {
           setSaving(false);
         }
@@ -724,7 +725,7 @@ async function runDraftNote() {
     if (state.selectedId === thoughtId) {
       draftNotePromptInput.value = "";
     }
-    showToast("Description updated (⌘Z to undo)");
+    showToast(shortcutLabel("Description updated (⌘Z to undo)"));
   } catch (err) {
     showToast(err.message || "Could not draft description", { error: true });
   } finally {
@@ -862,7 +863,7 @@ async function handleResetClick(mode, btn, confirmLabel) {
     selectThought(null);
     applySnapshot(snapshot);
     viewport.fitThoughts(state.thoughts);
-    showToast(mode === "seed" ? "Starter web restored (⌘Z to undo)" : "Web cleared (⌘Z to undo)");
+    showToast(shortcutLabel(mode === "seed" ? "Starter web restored (⌘Z to undo)" : "Web cleared (⌘Z to undo)"));
   } catch (err) {
     showToast(err.message || "Reset failed — restart the local server", { error: true });
   } finally {
@@ -903,7 +904,10 @@ canvas.addEventListener(
 
     // macOS trackpad pinch-to-zoom sets ctrlKey = true
     if (e.ctrlKey || e.metaKey) {
-      const factor = Math.exp(-e.deltaY * 0.01);
+      // A mouse wheel notch reports ~100px (vs. a few px per pinch event), so cap
+      // it outside macOS to keep Ctrl + wheel zoom controllable.
+      const deltaY = isMac ? e.deltaY : Math.max(-20, Math.min(20, e.deltaY));
+      const factor = Math.exp(-deltaY * 0.01);
       viewport.zoomAtScreenPoint(e.clientX, e.clientY, factor);
     } else if (Math.abs(e.deltaX) > 0 || e.deltaMode === 0) {
       // Smooth two-finger pan on Mac trackpad; shift+scroll or mouse wheel also supported
@@ -1113,8 +1117,9 @@ canvas.addEventListener("dblclick", async (e) => {
 canvas.addEventListener("contextmenu", async (e) => {
   if (state.editingId) await commitInlineEditor();
 
-  // Command + Right-click empty space -> create new root thought right here
-  if (e.metaKey) {
+  // Command (macOS) / Ctrl (Windows) + Right-click empty space -> create new root
+  // thought right here. Ctrl is not used on macOS, where Ctrl + click is a right-click.
+  if (isMac ? e.metaKey : e.ctrlKey) {
     e.preventDefault();
     if (hitTest(e.clientX, e.clientY)) return;
     const world = viewport.screenToWorld(e.clientX, e.clientY);
@@ -1144,7 +1149,7 @@ canvas.addEventListener("contextmenu", async (e) => {
         try {
           const res = await api.toggleCrossLink(edge.sourceId, edge.targetId);
           applySnapshot(res.web);
-          showToast("Cross-link untied (⌘Z to undo)");
+          showToast(shortcutLabel("Cross-link untied (⌘Z to undo)"));
         } finally {
           setSaving(false);
         }
@@ -1526,6 +1531,12 @@ window.addEventListener("keydown", (e) => {
     return;
   }
 
+  if (!isMac && e.ctrlKey && e.key.toLowerCase() === "y") {
+    e.preventDefault();
+    performRedo();
+    return;
+  }
+
   if (e.key === "Escape") {
     if (!menuPanel.classList.contains("hidden")) toggleMenu(false);
     else if (state.linkSourceId || state.reparentSourceId) exitModes();
@@ -1592,6 +1603,7 @@ function tick(now) {
 }
 
 async function init() {
+  localizeShortcutHints();
   viewport.resize(window.innerWidth, window.innerHeight);
   const snapshot = await api.getWeb();
   applySnapshot(snapshot);

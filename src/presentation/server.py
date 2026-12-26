@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import mimetypes
+import sys
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -276,6 +277,12 @@ class ThoughtWebRequestHandler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
 
+class ThoughtWebHttpServer(ThreadingHTTPServer):
+    # On Windows SO_REUSEADDR lets a second instance bind the same port, and two
+    # running instances would silently overwrite each other's saved thoughts.
+    allow_reuse_address = sys.platform != "win32"
+
+
 def create_server(
     service: ThoughtWebApplicationService,
     host: str = "127.0.0.1",
@@ -287,7 +294,7 @@ def create_server(
         (ThoughtWebRequestHandler,),
         {"service": service, "ai_settings_repo": ai_settings_repo},
     )
-    return ThreadingHTTPServer((host, port), handler_cls)
+    return ThoughtWebHttpServer((host, port), handler_cls)
 
 
 def run_server(

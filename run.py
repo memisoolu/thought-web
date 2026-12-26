@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Entry point for running thought-web locally on macOS."""
+"""Entry point for running thought-web locally on macOS or Windows."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from src.infrastructure import (
     AiSettingsRepository,
     DeadlineWatcher,
     LocalJsonThoughtWebRepository,
-    MacOsNotifier,
+    create_notifier,
     create_seed_thought_web,
 )
 from src.presentation import run_server
@@ -42,7 +42,7 @@ def main() -> None:
     ai_settings_repo = AiSettingsRepository(data_path.parent / "ai_settings.json")
     service = ThoughtWebApplicationService(repo, seed_factory=create_seed_thought_web)
 
-    watcher = DeadlineWatcher(service, MacOsNotifier(), interval_seconds=60.0)
+    watcher = DeadlineWatcher(service, create_notifier(), interval_seconds=60.0)
     watcher.start()
 
     if not args.no_open:

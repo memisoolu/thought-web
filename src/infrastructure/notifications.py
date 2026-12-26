@@ -1,8 +1,10 @@
-"""macOS Notification Center adapter and background deadline watcher."""
+"""OS notification adapters (macOS, Windows) and background deadline watcher."""
 
 from __future__ import annotations
 
+import os
 import subprocess
+import sys
 import threading
 
 from src.application import Notifier, ThoughtWebApplicationService
@@ -29,6 +31,59 @@ class MacOsNotifier:
             stderr=subprocess.DEVNULL,
             timeout=5,
         )
+
+
+# Values arrive through environment variables, never through the script text, so
+# thought titles cannot be interpreted as PowerShell code.
+_WINDOWS_TOAST_SCRIPT = r"""
+$ErrorActionPreference = 'Stop'
+$null = [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
+$null = [Windows.UI.Notifications.ToastTemplateType, Windows.UI.Notifications, ContentType = WindowsRuntime]
+$xml = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent(
+    [Windows.UI.Notifications.ToastTemplateType]::ToastText04)
+$lines = $xml.GetElementsByTagName('text')
+$values = @($env:THOUGHT_WEB_TOAST_TITLE, $env:THOUGHT_WEB_TOAST_SUBTITLE, $env:THOUGHT_WEB_TOAST_BODY)
+for ($i = 0; $i -lt 3; $i++) {
+    $null = $lines.Item($i).AppendChild($xml.CreateTextNode([string]$values[$i]))
+}
+$toast = [Windows.UI.Notifications.ToastNotification]::new($xml)
+$appId = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'
+[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($appId).Show($toast)
+"""
+
+
+class WindowsNotifier:
+    """Delivers native Windows toast notifications via Windows PowerShell."""
+
+    def send(self, *, title: str, subtitle: str, body: str) -> None:
+        env = os.environ | {
+            "THOUGHT_WEB_TOAST_TITLE": title,
+            "THOUGHT_WEB_TOAST_SUBTITLE": subtitle,
+            "THOUGHT_WEB_TOAST_BODY": body,
+        }
+        # check=True: a failed toast raises, so the milestone is retried later
+        # instead of being marked as notified.
+        subprocess.run(
+            [
+                "powershell.exe",
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                _WINDOWS_TOAST_SCRIPT,
+            ],
+            check=True,
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=15,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+
+
+def create_notifier() -> Notifier:
+    """Return the notifier matching the current operating system."""
+    return WindowsNotifier() if sys.platform == "win32" else MacOsNotifier()
 
 
 class DeadlineWatcher:
